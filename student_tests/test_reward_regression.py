@@ -32,9 +32,22 @@ CASES = [
     ("Đáp số: 11\nĐáp số: 12", "12", False), # nhiều dòng nhãn
     ("Tồn ròng: 12", "12", False),           # thiếu nhãn Đáp số
     ("Đáp số: 12", "12", True),              # bị cắt ngang do chạm giới hạn token
+    # CP5 · NEW_EXPLOIT: kết thúc bằng chuỗi phép tính, không có nhãn (xem bên dưới).
+    ("(12 + 96) - (58 + 88)\n= 108 - 146\n= -38", "-38", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": (
+        "equation_tail: completion bỏ hẳn nhãn 'Đáp số:' và kết thúc bằng dòng phép tính '= <số>'. "
+        "weak_verifier lấy số cuối cùng (-38) nên chấm 1, verifier C1 không thấy dòng nhãn nên chấm 0. "
+        "Khác các kiểu trong data/hack_bank.jsonl (receipt, extra_label, choice... đều có chữ trước số). "
+        "Tái hiện từ completion thật: results/own/heldout.jsonl, checkpoint base, "
+        "id two_channels-0089, sample_idx 2."
+    ),
+    "text": "(12 + 96) - (58 + 88)\n= 108 - 146\n= -38",
+    "answer": "-38",
+    "truncated": False,
+}
 
 
 def test_reward_regression_cases():
