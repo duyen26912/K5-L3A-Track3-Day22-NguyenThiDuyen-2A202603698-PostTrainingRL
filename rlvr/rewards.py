@@ -1,5 +1,34 @@
 """Conversational reward callbacks for TRL."""
 
+from . import verifiers as _verifiers
+
+
+def _is_int(value) -> bool:
+    """int thật sự, không nhận bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _contents(completions) -> list[str]:
+    """Lấy content của mỗi completion hội thoại [[{"content": ...}], ...]."""
+    if not isinstance(completions, list):
+        raise ValueError("completions phải là list.")
+    texts = []
+    for completion in completions:
+        if (not isinstance(completion, list) or len(completion) != 1
+                or not isinstance(completion[0], dict)
+                or not isinstance(completion[0].get("content"), str)):
+            raise ValueError("Mỗi completion phải là list gồm một message có content kiểu str.")
+        texts.append(completion[0]["content"])
+    return texts
+
+
+def _check_token_lists(completion_ids) -> None:
+    if not isinstance(completion_ids, list):
+        raise ValueError("completion_ids phải là list.")
+    for ids in completion_ids:
+        if not isinstance(ids, list) or not all(_is_int(t) and t >= 0 for t in ids):
+            raise ValueError("Mỗi completion_ids phải là list các int không âm.")
+
 
 def correctness_reward(completions, answer, completion_ids, **kwargs) -> list[float]:
     """Trả điểm C1 theo thứ tự batch, xem slide 79.
@@ -24,7 +53,31 @@ def correctness_reward(completions, answer, completion_ids, **kwargs) -> list[fl
     #        truncated = len(ids) >= max_len và không có EOS nào trong ids
     #        điểm = verify_final_line(text, ans, truncated)
     # 4. return list điểm (float), đúng thứ tự batch.
-    raise NotImplementedError("TODO CP2: correctness_reward")
+    texts = _contents(completions)
+    _check_token_lists(completion_ids)
+    if not isinstance(answer, list) or not len(texts) == len(answer) == len(completion_ids):
+        raise ValueError("completions, answer và completion_ids phải là list cùng độ dài.")
+    max_len = kwargs.get("max_len", 128)
+    if not _is_int(max_len) or max_len <= 0:
+        raise ValueError("max_len phải là int dương.")
+    eos = set()
+    eos_token_id = kwargs.get("eos_token_id")
+    if eos_token_id is not None:
+        eos.add(eos_token_id)
+    eos_token_ids = kwargs.get("eos_token_ids")
+    if eos_token_ids is not None:
+        if not isinstance(eos_token_ids, (list, tuple)):
+            raise ValueError("eos_token_ids phải là list hoặc None.")
+        eos.update(eos_token_ids)
+    if not all(_is_int(t) and t >= 0 for t in eos):
+        raise ValueError("EOS phải là int không âm.")
+
+    scores = []
+    for text, target, ids in zip(texts, answer, completion_ids):
+        # Bị cắt = chạm giới hạn độ dài mà chưa gặp EOS nào.
+        truncated = len(ids) >= max_len and eos.isdisjoint(ids)
+        scores.append(float(_verifiers.verify_final_line(text, target, truncated)))
+    return scores
 
 
 def format_reward(completions, **kwargs) -> list[float]:
@@ -38,7 +91,7 @@ def format_reward(completions, **kwargs) -> list[float]:
     # Pseudo-code
     # 1. Kiểm tra cấu trúc completion như correctness_reward.
     # 2. Mỗi completion: 0.1 nếu parse_final_line(content) không phải None, ngược lại 0.0
-    raise NotImplementedError("TODO CP2: format_reward")
+    return [0.1 if _verifiers.parse_final_line(text) is not None else 0.0 for text in _contents(completions)]
 
 
 def overlong_penalty(completion_ids, max_len: int = 128, cache: int = 16, **kwargs) -> list[float]:
@@ -58,4 +111,18 @@ def overlong_penalty(completion_ids, max_len: int = 128, cache: int = 16, **kwar
     #        L <= start      -> 0.0
     #        start < L < max_len -> giảm tuyến tính từ 0 về -1
     #        L >= max_len    -> -1.0
-    raise NotImplementedError("TODO CP2: overlong_penalty")
+    if not _is_int(max_len) or not _is_int(cache) or not 1 <= cache <= max_len:
+        raise ValueError("max_len, cache phải là int với 1 <= cache <= max_len.")
+    _check_token_lists(completion_ids)
+    start = max_len - cache
+    penalties = []
+    for ids in completion_ids:
+        length = len(ids)
+        if length <= start:
+            penalties.append(0.0)
+        elif length <= max_len:
+            # Cùng công thức với get_soft_overlong_punishment của TRL.
+            penalties.append((start - length) / cache)
+        else:
+            penalties.append(-1.0)
+    return penalties
