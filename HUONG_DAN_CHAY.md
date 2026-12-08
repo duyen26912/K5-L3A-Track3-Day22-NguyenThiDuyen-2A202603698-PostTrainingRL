@@ -168,6 +168,8 @@ python run.py setup
 
 ### 2.3. Cách B: tự tạo venv bằng tay (khi không dùng uv)
 
+> ⚠️ **Máy bạn KHÔNG cần làm cách B**: `.venv` đã được tạo bằng cách A (uv). Venv do uv tạo không có `pip`, nên chạy `.venv\Scripts\python.exe -m pip ...` sẽ báo `No module named pip`. Đó là bình thường, venv vẫn dùng được; cần cài thêm gói thì dùng `uv pip install <gói>`. Máy bạn cũng không cài Python 3.12 riêng (uv tự tải bản 3.12 cho venv), nên `py -3.12` báo `No suitable Python runtime found`.
+
 ```powershell
 py -3.12 -m venv .venv
 ```
